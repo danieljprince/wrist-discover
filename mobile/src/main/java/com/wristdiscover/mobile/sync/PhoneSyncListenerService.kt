@@ -97,7 +97,16 @@ class PhoneSyncListenerService : WearableListenerService() {
                 feedbackMap = store.getFeedbackMap()
             )
             store.saveFeedItems(ranked)
-            return syncManager.pushBundle(ranked, profile)
+            // Push headlines immediately so watch feels instant, then resolve real og:image thumbnails
+            val firstPush = syncManager.pushBundle(ranked, profile)
+            val enriched = com.wristdiscover.core.rss.ArticleMediaResolver.enrichItems(
+                items = ranked,
+                maxToResolve = ranked.size.coerceAtMost(20),
+                concurrency = 5
+            )
+            store.saveFeedItems(enriched)
+            val thumbPush = syncManager.pushBundle(enriched, profile)
+            return firstPush || thumbPush
         }
     }
 }

@@ -114,14 +114,26 @@ class PhoneViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 store.saveFeedItems(ranked)
                 if (pushToWatch) {
-                    val synced = syncManager.pushBundle(ranked, profile)
+                    syncManager.pushBundle(ranked, profile)
+                }
+                _bannerMessage.value = "Loaded ${ranked.size} stories — fetching thumbnails..."
+
+                val enriched = com.wristdiscover.core.rss.ArticleMediaResolver.enrichItems(
+                    items = ranked,
+                    maxToResolve = ranked.size.coerceAtMost(20),
+                    concurrency = 5
+                )
+                store.saveFeedItems(enriched)
+                val withImages = enriched.count { it.imageUrl.isNotBlank() }
+                if (pushToWatch) {
+                    val synced = syncManager.pushBundle(enriched, profile)
                     _bannerMessage.value = if (synced) {
-                        "Updated ${ranked.size} stories & synced to watch"
+                        "Synced ${enriched.size} stories ($withImages thumbnails) to watch"
                     } else {
-                        "Updated ${ranked.size} stories (no watch paired)"
+                        "Updated ${enriched.size} stories ($withImages thumbnails)"
                     }
                 } else {
-                    _bannerMessage.value = "Loaded ${ranked.size} stories"
+                    _bannerMessage.value = "Loaded ${enriched.size} stories ($withImages thumbnails)"
                 }
             }.onFailure { err ->
                 _bannerMessage.value = "Refresh failed: ${err.message}"

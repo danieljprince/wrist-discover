@@ -189,15 +189,20 @@ class RssClient(
      */
     suspend fun fetchArticleExcerpt(url: String): String = withContext(Dispatchers.IO) {
         if (!url.startsWith("http")) return@withContext ""
+        val targetUrl = if (ArticleMediaResolver.isGoogleNewsUrl(url)) {
+            ArticleMediaResolver.resolve(url)?.finalUrl ?: url
+        } else {
+            url
+        }
         runCatching {
             val request = Request.Builder()
-                .url(url)
+                .url(targetUrl)
                 .header("User-Agent", userAgent)
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext ""
                 val html = response.body?.string()?.take(200_000) ?: return@withContext ""
-                val doc = Jsoup.parse(html, url)
+                val doc = Jsoup.parse(html, targetUrl)
 
                 val ogDesc = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()
                 val metaDesc = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()

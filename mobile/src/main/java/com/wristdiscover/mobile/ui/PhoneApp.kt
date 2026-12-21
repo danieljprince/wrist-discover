@@ -342,7 +342,19 @@ private fun PhoneStoryCard(
 @Composable
 private fun TrainerTab(state: PhoneUiState, padding: PaddingValues, vm: PhoneViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var ytToken by remember { mutableStateOf("") }
+
+    // Immediately re-check Accessibility status when user returns from Android Settings
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                vm.refreshSystemStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val takeoutPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -395,6 +407,32 @@ private fun TrainerTab(state: PhoneUiState, padding: PaddingValues, vm: PhoneVie
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
+                    if (!state.accessibilityEnabled) {
+                        Spacer(Modifier.height(10.dp))
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    "Seeing \"Restricted setting\"?",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Android blocks Accessibility for sideloaded APKs by default. To unlock:\n" +
+                                        "1. Tap \"Open Accessibility\" → tap WristDiscover → dismiss the warning.\n" +
+                                        "2. Tap \"Open App Info\" → tap ⋮ (top right) → Allow restricted settings.\n" +
+                                        "3. Return to Accessibility and turn WristDiscover ON.\n" +
+                                        "(Or via computer: adb shell appops set com.wristdiscover ACCESS_RESTRICTED_SETTINGS allow)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -414,7 +452,22 @@ private fun TrainerTab(state: PhoneUiState, padding: PaddingValues, vm: PhoneVie
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (state.accessibilityEnabled) "Manage Accessibility Service" else "Enable Discover Trainer")
+                        Text(if (state.accessibilityEnabled) "Manage Accessibility Service" else "Open Accessibility")
+                    }
+                    if (!state.accessibilityEnabled) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val appInfo = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", context.packageName, null)
+                                )
+                                context.startActivity(appInfo)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open App Info (Allow Restricted Settings)")
+                        }
                     }
                 }
             }

@@ -42,14 +42,14 @@ jobs:
       - name: Run core unit tests
         run: ./gradlew :core:testDebugUnitTest --stacktrace
 
-      - name: Build Wear OS & Phone APKs
-        run: ./gradlew :wear:assembleDebug :mobile:assembleDebug --stacktrace
+      - name: Build optimized release APKs (R8 enabled for smooth 60fps Wear OS)
+        run: ./gradlew :wear:assembleRelease :mobile:assembleRelease --stacktrace
 
       - name: Prepare named APK outputs
         run: |
           mkdir -p dist
-          cp wear/build/outputs/apk/debug/wear-debug.apk dist/WristDiscover-Wear.apk
-          cp mobile/build/outputs/apk/debug/mobile-debug.apk dist/WristDiscover-Phone.apk
+          cp wear/build/outputs/apk/release/wear-release.apk dist/WristDiscover-Wear.apk
+          cp mobile/build/outputs/apk/release/mobile-release.apk dist/WristDiscover-Phone.apk
           ls -lh dist/
 
       - name: Upload Wear OS APK artifact
@@ -71,18 +71,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && format('WristDiscover {0}', github.ref_name) || 'WristDiscover Latest Build' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('WristDiscover {0}', github.ref_name) || 'WristDiscover Latest Build (v1.1.0)' }}
           make_latest: 'true'
           body: |
-            Downloadable APKs built automatically by GitHub Actions:
+            Optimized **Release APKs** (R8 minified, non-debuggable, signed for sideloading — if Android shows a signature conflict when updating from v1.0.0, uninstall the previous build once first):
 
-            - **WristDiscover-Wear.apk** — Wear OS watch app (Material 3 Expressive, standalone-capable)
-            - **WristDiscover-Phone.apk** — Android phone companion (Discover Passive Trainer + Takeout importer + YouTube API importer + background watch sync)
+            - **WristDiscover-Wear.apk** — Wear OS watch app (Material 3 Expressive, original article thumbnails, smooth 60fps scrolling)
+            - **WristDiscover-Phone.apk** — Android phone companion (Discover Passive Trainer with Restricted Settings guide + og:image thumbnail resolver + Takeout & YouTube importers + background watch sync)
 
-            ### Quick Sideload
-            1. Install `WristDiscover-Phone.apk` on your Android phone.
-            2. Sideload `WristDiscover-Wear.apk` to your Wear OS watch using `adb install WristDiscover-Wear.apk` or Wear Installer.
-            3. (Optional) In the phone app's **Trainer** tab, enable the **Google Discover Passive Trainer** or import a **Google Takeout** file so your watch feed adapts to your real interests.
+            ### Unlocking "Restricted setting" on Android 13+
+            1. Open **Trainer** tab → tap **Open Accessibility** → tap **WristDiscover Feed Trainer** → dismiss the warning.
+            2. Tap **Open App Info** → tap **⋮** (top right) → **Allow restricted settings**.
+            3. Go back to **Accessibility** and toggle **WristDiscover Feed Trainer** ON.
           files: |
             dist/WristDiscover-Wear.apk
             dist/WristDiscover-Phone.apk
