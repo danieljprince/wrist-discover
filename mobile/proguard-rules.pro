@@ -1,0 +1,2 @@
+-keepattributes *Annotation*, Signature
+-keepclassmembers class com.wristdiscover.core.model.** { *; }

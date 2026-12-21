@@ -1,0 +1,752 @@
+package com.wristdiscover.wear.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.ConfirmationDialog
+import androidx.wear.compose.material3.ConfirmationDialogDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.IconButton
+import androidx.wear.compose.material3.IconButtonDefaults
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.TitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.wristdiscover.core.model.FeedItem
+import com.wristdiscover.core.model.FeedOrigin
+import com.wristdiscover.core.model.FeedbackAction
+import com.wristdiscover.core.model.LocaleEdition
+import com.wristdiscover.core.model.TopicWeight
+import com.wristdiscover.core.util.TimeFormat
+import com.wristdiscover.wear.ui.theme.WristDiscoverWearTheme
+import kotlin.math.abs
+
+private object Routes {
+    const val FEED = "feed"
+    const val DETAIL = "detail/{storyId}"
+    const val SAVED = "saved"
+    const val TOPICS = "topics"
+
+    fun detail(id: String) = "detail/$id"
+}
+
+@Composable
+fun WristDiscoverWatchApp(vm: WatchViewModel = viewModel()) {
+    WristDiscoverWearTheme {
+        val state by vm.uiState.collectAsStateWithLifecycle()
+        val navController = rememberSwipeDismissableNavController()
+
+        AppScaffold(
+            timeText = { TimeText() }
+        ) {
+            SwipeDismissableNavHost(
+                navController = navController,
+                startDestination = Routes.FEED
+            ) {
+                composable(Routes.FEED) {
+                    FeedScreen(
+                        state = state,
+                        onOpenStory = { navController.navigate(Routes.detail(it.id)) },
+                        onOpenSaved = { navController.navigate(Routes.SAVED) },
+                        onOpenTopics = { navController.navigate(Routes.TOPICS) },
+                        onRefresh = { vm.refreshFeed(preferPhone = true) }
+                    )
+                }
+
+                composable(Routes.DETAIL) { entry ->
+                    val storyId = entry.arguments?.getString("storyId").orEmpty()
+                    val story = vm.findStory(storyId)
+                    if (story != null) {
+                        LaunchedEffect(story.id) { vm.loadExcerpt(story) }
+                        StoryDetailScreen(
+                            story = story,
+                            excerpt = state.activeExcerpt,
+                            isExcerptLoading = state.isExcerptLoading,
+                            onMore = { vm.sendFeedback(story, FeedbackAction.MORE) },
+                            onLess = {
+                                vm.sendFeedback(story, FeedbackAction.LESS)
+                                navController.popBackStack()
+                            },
+                            onToggleSave = { vm.toggleSave(story) },
+                            onOpenOnPhone = { vm.openOnPhone(story) },
+                            onBlockSource = {
+                                vm.sendFeedback(story, FeedbackAction.BLOCK_SOURCE)
+                                navController.popBackStack()
+                            }
+                        )
+                    } else {
+                        EmptyInfoScreen("Story unavailable")
+                    }
+                }
+
+                composable(Routes.SAVED) {
+                    SavedScreen(
+                        items = state.savedItems,
+                        onOpenStory = { navController.navigate(Routes.detail(it.id)) }
+                    )
+                }
+
+                composable(Routes.TOPICS) {
+                    TopicsScreen(
+                        state = state,
+                        onSyncPhone = { vm.syncWithPhone() },
+                        onToggleMute = { vm.toggleMuteTopic(it.topic, it.muted) },
+                        onBoost = { vm.boostTopic(it.topic, 1.5) },
+                        onSelectEdition = { vm.selectEdition(it) }
+                    )
+                }
+            }
+
+            state.toastMessage?.let { msg ->
+                ConfirmationDialog(
+                    visible = true,
+                    onDismissRequest = { vm.clearToast() },
+                    text = { Text(msg, maxLines = 2, textAlign = TextAlign.Center) }
+                ) {
+                    ConfirmationDialogDefaults.SuccessIcon()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedScreen(
+    state: WatchUiState,
+    onOpenStory: (FeedItem) -> Unit,
+    onOpenSaved: () -> Unit,
+    onOpenTopics: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
+
+    ScreenScaffold(
+        scrollState = listState,
+        contentPadding = PaddingValues(top = 28.dp, start = 10.dp, end = 10.dp, bottom = 24.dp),
+        edgeButton = {
+            EdgeButton(
+                onClick = onRefresh,
+                buttonSize = EdgeButtonSize.Small
+            ) {
+                if (state.isRefreshing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Refresh")
+                    }
+                }
+            }
+        }
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Discover",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    val trainedCount = state.profile.discoverCardsCapturedCount +
+                        state.profile.takeoutItemsImportedCount
+                    val statusLabel = when {
+                        state.trainerStatus.discoverCardsCaptured > 0 ->
+                            "Trained • ${state.trainerStatus.discoverCardsCaptured} cards"
+                        trainedCount > 0 ->
+                            "Trained • $trainedCount signals"
+                        state.isPhoneConnected ->
+                            "Phone paired"
+                        else ->
+                            "Standalone • ${state.profile.edition.gl}"
+                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                ) {
+                    IconButton(
+                        onClick = onOpenSaved,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (state.savedItems.isNotEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Saved",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenTopics,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Topics",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (state.items.isEmpty()) {
+                item {
+                    Card(
+                        onClick = onRefresh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (state.isRefreshing) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.height(6.dp))
+                                Text("Tuning your feed...", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text(
+                                    text = state.lastError ?: "Tap to load your feed",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(state.items, key = { it.id }) { story ->
+                    StoryCard(
+                        story = story,
+                        modifier = Modifier.transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        onClick = { onOpenStory(story) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoryCard(
+    story: FeedItem,
+    modifier: Modifier = Modifier,
+    transformation: SurfaceTransformation,
+    onClick: () -> Unit
+) {
+    val accent = when (story.origin) {
+        FeedOrigin.DISCOVER_MIRROR -> MaterialTheme.colorScheme.tertiary
+        FeedOrigin.CUSTOM_RSS -> MaterialTheme.colorScheme.secondary
+        FeedOrigin.GOOGLE_NEWS_RSS -> MaterialTheme.colorScheme.primary
+    }
+
+    TitleCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        transformation = transformation,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        title = {
+            Text(
+                text = story.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        subtitle = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Spacer(Modifier.width(5.dp))
+                val sourceText = story.source.ifBlank { "News" }
+                val timeText = TimeFormat.relative(story.publishedAtMillis)
+                Text(
+                    text = if (timeText.isNotEmpty()) "$sourceText • $timeText" else sourceText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        content = if (story.matchedTopics.isNotEmpty() || story.origin == FeedOrigin.DISCOVER_MIRROR || story.isSaved) {
+            {
+                Row(
+                    modifier = Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (story.origin == FeedOrigin.DISCOVER_MIRROR) {
+                        TagPill("Discover", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                    } else if (story.matchedTopics.isNotEmpty()) {
+                        TagPill(
+                            story.matchedTopics.first(),
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    if (story.isSaved) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = "Saved",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+        } else null
+    )
+}
+
+@Composable
+private fun TagPill(
+    label: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(containerColor)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun StoryDetailScreen(
+    story: FeedItem,
+    excerpt: String,
+    isExcerptLoading: Boolean,
+    onMore: () -> Unit,
+    onLess: () -> Unit,
+    onToggleSave: () -> Unit,
+    onOpenOnPhone: () -> Unit,
+    onBlockSource: () -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
+
+    val showPhoneButton = story.hasDirectUrl
+    ScreenScaffold(
+        scrollState = listState,
+        contentPadding = PaddingValues(top = 28.dp, start = 12.dp, end = 12.dp, bottom = 26.dp),
+        edgeButton = {
+            if (showPhoneButton) {
+                EdgeButton(
+                    onClick = onOpenOnPhone,
+                    buttonSize = EdgeButtonSize.Small
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Phone")
+                    }
+                }
+            }
+        }
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Column(modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec)) {
+                    Text(
+                        text = buildString {
+                            append(story.source.ifBlank { "Story" })
+                            val t = TimeFormat.relative(story.publishedAtMillis)
+                            if (t.isNotEmpty()) append(" • $t")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = story.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (story.matchedTopics.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "For you: ${story.matchedTopics.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                ) {
+                    IconButton(
+                        onClick = onMore,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = if (story.feedback == FeedbackAction.MORE) {
+                                MaterialTheme.colorScheme.secondary
+                            } else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    ) {
+                        Icon(Icons.Rounded.ThumbUp, contentDescription = "More like this", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = onLess,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    ) {
+                        Icon(Icons.Rounded.ThumbDown, contentDescription = "Less like this", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = onToggleSave,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = if (story.isSaved) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    ) {
+                        Icon(
+                            if (story.isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Save",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    if (isExcerptLoading && excerpt.isBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Loading preview...", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text(
+                            text = excerpt.ifBlank { "Tap Phone below to read the full article on your device." },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            if (story.source.isNotBlank()) {
+                item {
+                    FilledTonalButton(
+                        onClick = onBlockSource,
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        icon = { Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        label = { Text("Hide ${story.source}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedScreen(
+    items: List<FeedItem>,
+    onOpenStory: (FeedItem) -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
+
+    ScreenScaffold(
+        scrollState = listState,
+        contentPadding = PaddingValues(top = 28.dp, start = 10.dp, end = 10.dp, bottom = 24.dp)
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                ListHeader(modifier = Modifier.transformedHeight(this, transformationSpec)) {
+                    Text("Saved (${items.size})")
+                }
+            }
+            if (items.isEmpty()) {
+                item {
+                    Text(
+                        text = "Bookmark any story to keep it here offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp)
+                    )
+                }
+            } else {
+                items(items, key = { it.id }) { story ->
+                    StoryCard(
+                        story = story,
+                        modifier = Modifier.transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        onClick = { onOpenStory(story) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopicsScreen(
+    state: WatchUiState,
+    onSyncPhone: () -> Unit,
+    onToggleMute: (TopicWeight) -> Unit,
+    onBoost: (TopicWeight) -> Unit,
+    onSelectEdition: (LocaleEdition) -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
+    var showEditions by remember { mutableStateOf(false) }
+
+    ScreenScaffold(
+        scrollState = listState,
+        contentPadding = PaddingValues(top = 28.dp, start = 10.dp, end = 10.dp, bottom = 24.dp)
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                ListHeader(modifier = Modifier.transformedHeight(this, transformationSpec)) {
+                    Text("Your Interests")
+                }
+            }
+
+            item {
+                Button(
+                    onClick = onSyncPhone,
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                    icon = { Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    label = { Text(if (state.isPhoneConnected) "Sync from Phone" else "Refresh RSS") }
+                )
+            }
+
+            item {
+                FilledTonalButton(
+                    onClick = { showEditions = !showEditions },
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                    label = { Text("Edition: ${state.profile.edition.id}") }
+                )
+            }
+
+            if (showEditions) {
+                items(LocaleEdition.ALL, key = { it.id }) { ed ->
+                    FilledTonalButton(
+                        onClick = {
+                            onSelectEdition(ed)
+                            showEditions = false
+                        },
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (ed.id == state.profile.localeEditionId) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        label = { Text(ed.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            item {
+                ListHeader(modifier = Modifier.transformedHeight(this, transformationSpec)) {
+                    Text("Trained Topics")
+                }
+            }
+
+            val sortedTopics = state.profile.topics.sortedByDescending { if (it.muted) -999.0 else it.weight }.take(18)
+            items(sortedTopics, key = { it.topic }) { topic ->
+                Card(
+                    onClick = { onBoost(topic) },
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = topic.topic,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (topic.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (topic.muted) "Muted" else "Score ${"%.1f".format(abs(topic.weight))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(
+                            onClick = { onToggleMute(topic) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (topic.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = if (topic.muted) "Unmute" else "Mute",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyInfoScreen(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}

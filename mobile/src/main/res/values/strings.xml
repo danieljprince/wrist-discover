@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">WristDiscover</string>
+    <string name="trainer_service_label">WristDiscover Feed Trainer</string>
+    <string name="trainer_service_description">Passively reads story titles and publishers when you browse Google Discover so WristDiscover can train your watch RSS feed locally on your device. Never leaves your phone/watch or modifies your screen.</string>
+</resources>
